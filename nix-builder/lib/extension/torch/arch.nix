@@ -128,6 +128,8 @@ let
 
   moduleName = builtins.replaceStrings [ "-" ] [ "_" ] kernelName;
 
+  deepkloxPkg = lib.findFirst (dep: (dep.pname or "") == "deepklox") null extraDeps;
+
   # On Darwin, we need the host's xcrun for `xcrun metal` to compile Metal shaders.
   # It's not supported by the nixpkgs shim.
   xcrunHost = writeScriptBin "xcrunHost" ''
@@ -274,6 +276,9 @@ stdenv.mkDerivation (
         fi
 
         cmakeFlagsArray+=("-DMETAL_TOOLCHAIN=$METAL_PATH/Metal.xctoolchain")
+      ''
+      + lib.optionalString (deepkloxPkg != null) ''
+        export DEEPKLOX_PACKAGE_DIR="${deepkloxPkg}"
       '';
 
     # hipify copies files, but its target is run in the CMake build and install
@@ -282,6 +287,8 @@ stdenv.mkDerivation (
     preInstall = ''
       chmod -R u+w .
     '';
+
+    stripRPathKeepOrigin = deepkloxPkg != null;
 
     nativeBuildInputs = [
       cmake
@@ -304,6 +311,7 @@ stdenv.mkDerivation (
       })
     ]
     ++ backendBuildTools
+    ++ lib.optionals (deepkloxPkg != null) [ patchelf ]
     ++ lib.optionals stripRPath [
       strip-rpath-hook
     ];

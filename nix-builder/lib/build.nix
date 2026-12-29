@@ -206,7 +206,7 @@ rec {
             lib.flatten (lib.mapAttrsToList (_: kernel: kernel.depends or [ ]) kernels)
           );
         in
-        extension.resolveCppDeps kernelDeps;
+        extension.resolveCppDeps kernelDeps (kernelConfig.toml.general.xpu.deepklox or { });
       hasRustKernels = lib.any (kernel: kernelConfig.kernelLanguage kernel == "rust") (
         lib.attrValues kernels
       );

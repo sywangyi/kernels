@@ -23,7 +23,7 @@ from kernels import (
 from kernels._internals.archs import _supports_cuda_capability
 from kernels._internals.deps import DepTreeNode
 from kernels._internals.resolver import LocalKernel
-from kernels._rust import Metadata
+from kernels._rust import Backend, Metadata
 
 
 @pytest.mark.parametrize(

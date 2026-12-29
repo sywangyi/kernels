@@ -20,6 +20,7 @@ mod noarch;
 pub use noarch::write_torch_ext_noarch;
 
 static BUILD_VARIANTS_UTILS: &str = include_str!("../templates/torch/build-variants.cmake");
+static PACKAGE_DEEPKLOX: &str = include_str!("../templates/xpu/package-deepklox.cmake");
 static CMAKE_KERNEL: &str = include_str!("../templates/kernel.cmake");
 static CMAKE_UTILS: &str = include_str!("../templates/utils.cmake");
 static COMPILE_METAL_CMAKE: &str = include_str!("../templates/torch/metal/compile-metal.cmake");
@@ -141,6 +142,11 @@ fn render_binding(
 /// Each backend will use only the files it references in its CMakeLists.txt.
 fn write_cmake_helpers(file_set: &mut FileSet) {
     write_cmake_file(file_set, "utils.cmake", CMAKE_UTILS.as_bytes());
+    write_cmake_file(
+        file_set,
+        "package-deepklox.cmake",
+        PACKAGE_DEEPKLOX.as_bytes(),
+    );
     write_cmake_file(file_set, "kernel.cmake", CMAKE_KERNEL.as_bytes());
     write_cmake_file(
         file_set,

@@ -271,6 +271,107 @@ pub struct XpuGeneral {
     pub cri_grf_size: Option<u32>,
     pub kernel_depends: Option<Vec<KernelDependency>>,
     pub python_depends: Option<Vec<String>>,
+    pub deepklox: Option<DeepkloxConfig>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "DeepkloxConfigUnchecked", rename_all = "kebab-case")]
+pub struct DeepkloxConfig {
+    pub arch: String,
+    pub kernels: Vec<String>,
+    pub head_dims: Vec<u32>,
+    pub dtypes: Vec<String>,
+    pub varlen: bool,
+    pub paged: bool,
+    pub page_sizes: Vec<u32>,
+    pub libraries: Vec<String>,
+    pub link_libraries: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct DeepkloxConfigUnchecked {
+    arch: String,
+    kernels: Vec<String>,
+    #[serde(default)]
+    head_dims: Vec<u32>,
+    #[serde(default)]
+    dtypes: Vec<String>,
+    #[serde(default)]
+    varlen: bool,
+    #[serde(default)]
+    paged: bool,
+    #[serde(default)]
+    page_sizes: Vec<u32>,
+    libraries: Vec<String>,
+    #[serde(default)]
+    link_libraries: Vec<String>,
+}
+
+impl TryFrom<DeepkloxConfigUnchecked> for DeepkloxConfig {
+    type Error = String;
+
+    fn try_from(config: DeepkloxConfigUnchecked) -> Result<Self, Self::Error> {
+        if config.arch != "cri" {
+            return Err("public DeepKLOX only supports arch `cri` (Xe3P)".into());
+        }
+        if config.kernels.is_empty() || config.kernels.iter().any(|kernel| !matches!(kernel.as_str(),
+            "norm" | "gdn" | "sparse_mla_prefill" | "sparse_mla_decode" | "mqa_logits"
+            | "mla_decode" | "mha_decode" | "mha_prefill" | "mhc" | "ihc" | "kpool"
+            | "moe_gemm" | "moe" | "gated_mla_gemm" | "router_gemm" | "kda" | "sageattn"
+            | "activation" | "bsa" | "causal_conv1d" | "conv3d" | "qsa" | "hc" | "ple"
+        )) {
+            return Err("DeepKLOX kernels must be a nonempty list of supported XPU kernel groups".into());
+        }
+        let mha = config.kernels.iter().any(|kernel| kernel.starts_with("mha_"));
+        if (mha && config.head_dims.is_empty())
+            || config.head_dims.iter().any(|dim| !matches!(dim, 64 | 72 | 96 | 128 | 192 | 256 | 512))
+        {
+            return Err(
+                "DeepKLOX head-dims must be a nonempty list of 64, 72, 96, 128, 192, 256, or 512"
+                    .into(),
+            );
+        }
+        if (mha && config.dtypes.is_empty()) || config.dtypes.iter().any(|dtype| dtype != "bf16") {
+            return Err("DeepKLOX dtypes must be a nonempty list of bf16 (the supported MHA dtype in the pinned source)".into());
+        }
+        if config.paged != !config.page_sizes.is_empty() {
+            return Err("DeepKLOX page-sizes must be nonempty exactly when paged is true".into());
+        }
+        if config
+            .page_sizes
+            .iter()
+            .any(|size| !matches!(size, 16 | 32 | 64 | 128 | 256 | 512 | 1024))
+        {
+            return Err("DeepKLOX page-sizes must be 16, 32, 64, 128, 256, 512, or 1024".into());
+        }
+        if config.libraries.is_empty()
+            || config.libraries.iter().any(|file| {
+                !file.starts_with("libdeepklox_") || !file.ends_with(".so")
+                    || !file[12..file.len() - 3].chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            })
+        {
+            return Err("DeepKLOX libraries must list libdeepklox_*.so filenames".into());
+        }
+        if config
+            .link_libraries
+            .iter()
+            .any(|file| !config.libraries.contains(file))
+        {
+            return Err("DeepKLOX link-libraries must be listed in libraries".into());
+        }
+        Ok(Self {
+            arch: config.arch,
+            kernels: config.kernels,
+            head_dims: config.head_dims,
+            dtypes: config.dtypes,
+            varlen: config.varlen,
+            paged: config.paged,
+            page_sizes: config.page_sizes,
+            libraries: config.libraries,
+            link_libraries: config.link_libraries,
+        })
+    }
 }
 
 pub struct NeuronGeneral {
@@ -717,6 +818,89 @@ mod tests {
 
         assert_eq!(build.kernels["relu"].backend(), Backend::Cuda);
         assert_eq!(build.kernels["relu"].language(), Language::Cpp);
+    }
+
+    #[test]
+    fn v6_deepklox_config_validates_and_round_trips() {
+        let config = r#"
+            [general]
+            name = "deepklox-mha"
+            version = 1
+            edition = 6
+            license = "BSD-3-Clause"
+            backends = ["xpu"]
+
+            [general.xpu.deepklox]
+            arch = "cri"
+            kernels = ["mha_prefill"]
+            head-dims = [128]
+            dtypes = ["bf16"]
+            varlen = true
+            paged = false
+            page-sizes = []
+            libraries = ["libdeepklox_core.so", "libdeepklox_mha.so"]
+            link-libraries = ["libdeepklox_mha.so"]
+
+            [torch]
+            src = []
+
+            [kernel.mha]
+            language = "cpp-xpu"
+            depends = ["torch", "deepklox"]
+            src = ["mha.cpp"]
+        "#;
+        let parsed: v6::Build = toml::from_str(config).unwrap();
+        let normalized = Build::try_from(parsed).unwrap();
+        let serialized = toml::to_string(&v6::Build::from(normalized)).unwrap();
+        assert!(serialized.contains("arch = \"cri\""));
+        assert!(serialized.contains("head-dims = [128]"));
+        assert!(serialized.contains("link-libraries = [\"libdeepklox_mha.so\"]"));
+
+        let err = toml::from_str::<v6::Build>(&config.replace("arch = \"cri\"", "arch = \"cri\"\n            dispatcher = true"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("unknown field `dispatcher`"), "{err}");
+
+        let err = toml::from_str::<v6::Build>(&config.replace("arch = \"cri\"", "arch = \"cri\"\n            python-files = []"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("unknown field `python-files`"), "{err}");
+
+        for (old, replacement, message) in [
+            (
+                "arch = \"cri\"",
+                "arch = \"exi\"",
+                "only supports arch `cri`",
+            ),
+            ("head-dims = [128]", "head-dims = [80]", "head-dims"),
+            ("dtypes = [\"bf16\"]", "dtypes = [\"fp16\"]", "dtypes"),
+            ("paged = false", "paged = true", "page-sizes"),
+            ("page-sizes = []", "page-sizes = [8]", "page-sizes"),
+            (
+                "link-libraries = [\"libdeepklox_mha.so\"]",
+                "link-libraries = [\"libdeepklox_other.so\"]",
+                "link-libraries must be listed in libraries",
+            ),
+            (
+                "arch = \"cri\"",
+                "arch = \"cri\"\ntypo = 1",
+                "unknown field",
+            ),
+        ] {
+            let err = toml::from_str::<v6::Build>(&config.replace(old, replacement))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(message), "{err}");
+        }
+
+        let moe = config
+            .replace("kernels = [\"mha_prefill\"]", "kernels = [\"moe_gemm\"]")
+            .replace("head-dims = [128]\n", "")
+            .replace("dtypes = [\"bf16\"]\n", "")
+            .replace("varlen = true\n", "")
+            .replace("libdeepklox_mha.so", "libdeepklox_moe_gemm.so");
+        let parsed: v6::Build = toml::from_str(&moe).unwrap();
+        Build::try_from(parsed).unwrap();
     }
 
     #[test]

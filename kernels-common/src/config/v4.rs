@@ -250,6 +250,7 @@ impl From<XpuGeneral> for super::XpuGeneral {
             cri_grf_size: None,
             kernel_depends: None,
             python_depends: xpu.python_depends,
+            deepklox: None,
         }
     }
 }

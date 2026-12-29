@@ -25,7 +25,18 @@ endif()
 
 if(GPU_LANG STREQUAL "SYCL")
     target_link_options(${OPS_TARGET} PRIVATE ${sycl_link_flags})
-    target_link_libraries(${OPS_TARGET} PRIVATE dnnl)
+    if(TARGET deepklox_build)
+        add_dependencies(${OPS_TARGET} deepklox_build)
+    elseif(NOT DEEPKLOX_PREBUILT)
+        target_link_libraries(${OPS_TARGET} PRIVATE dnnl)
+    endif()
+    if(DEEPKLOX_LINK_LIBRARIES)
+        target_link_directories(${OPS_TARGET} PRIVATE "${DEEPKLOX_SOURCE_DIR}/deepklox")
+        string(REPLACE "," ";" _deepklox_link_libraries "${DEEPKLOX_LINK_LIBRARIES}")
+        foreach(_library IN LISTS _deepklox_link_libraries)
+            target_link_libraries(${OPS_TARGET} PRIVATE "-l:${_library}")
+        endforeach()
+    endif()
     # Drop symbol tables (incl. .tgtsym) not used at runtime; ELF only.
     if(NOT WIN32)
         add_custom_command(TARGET ${OPS_TARGET} POST_BUILD
@@ -51,3 +62,30 @@ add_kernels_install_target(${OPS_TARGET} "{{ python_name }}" "${BUILD_VARIANT_NA
 add_local_install_target(${OPS_TARGET} "{{ python_name }}" "${BUILD_VARIANT_NAME}"
     DATA_EXTENSIONS "{{ data_extensions | join(';') }}"
     GPU_ARCHS "${ALL_GPU_ARCHS}")
+
+if(GPU_LANG STREQUAL "SYCL" AND (TARGET deepklox_build OR DEEPKLOX_PREBUILT))
+    install(CODE "
+        execute_process(COMMAND \"${CMAKE_COMMAND}\"
+            \"-DDEEPKLOX_SOURCE_DIR=${DEEPKLOX_SOURCE_DIR}\"
+            \"-DDEEPKLOX_DESTINATION=${CMAKE_INSTALL_PREFIX}/${BUILD_VARIANT_NAME}/deepklox\"
+            \"-DDEEPKLOX_LIBRARIES=${DEEPKLOX_LIBRARIES}\"
+            \"-DDEEPKLOX_PACKAGE_ID={{ python_name }}\"
+            \"-DDEEPKLOX_BINDING_LIBRARY=${CMAKE_INSTALL_PREFIX}/${BUILD_VARIANT_NAME}/$<TARGET_FILE_NAME:${OPS_TARGET}>\"
+            -P \"${CMAKE_CURRENT_LIST_DIR}/cmake/package-deepklox.cmake\"
+            RESULT_VARIABLE _deepklox_result)
+        if(NOT _deepklox_result EQUAL 0)
+            message(FATAL_ERROR \"Could not install DeepKLOX package\")
+        endif()
+    " COMPONENT ${OPS_TARGET})
+    if(TARGET deepklox_build)
+        add_dependencies(local_install deepklox_build)
+    endif()
+    add_custom_command(TARGET local_install POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            "-DDEEPKLOX_SOURCE_DIR=${DEEPKLOX_SOURCE_DIR}"
+            "-DDEEPKLOX_DESTINATION=${CMAKE_SOURCE_DIR}/build/${BUILD_VARIANT_NAME}/deepklox"
+            "-DDEEPKLOX_LIBRARIES=${DEEPKLOX_LIBRARIES}"
+            "-DDEEPKLOX_PACKAGE_ID={{ python_name }}"
+            "-DDEEPKLOX_BINDING_LIBRARY=${CMAKE_SOURCE_DIR}/build/${BUILD_VARIANT_NAME}/$<TARGET_FILE_NAME:${OPS_TARGET}>"
+            -P "${CMAKE_CURRENT_LIST_DIR}/cmake/package-deepklox.cmake")
+endif()

@@ -1,0 +1,22 @@
+[general]
+name = "deepklox-moe"
+version = 1
+edition = 6
+license = "BSD-3-Clause"
+backends = ["xpu"]
+
+[general.xpu.deepklox]
+arch = "cri"
+kernels = ["moe"]
+libraries = ["libdeepklox_core.so", "libdeepklox_moe_gemm.so"]
+link-libraries = ["libdeepklox_core.so"]
+
+[torch]
+minver = "2.16"
+maxver = "2.16"
+src = ["torch-ext/torch_binding.cpp"]
+
+[kernel.deepklox_moe_xpu]
+language = "cpp-xpu"
+depends = ["torch", "deepklox"]
+src = ["deepklox_moe_xpu/probe.cpp"]

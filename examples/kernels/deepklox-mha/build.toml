@@ -1,0 +1,27 @@
+[general]
+name = "deepklox-mha"
+version = 1
+edition = 6
+license = "BSD-3-Clause"
+backends = ["xpu"]
+
+[general.xpu.deepklox]
+arch = "cri"
+kernels = ["mha_prefill"]
+head-dims = [128]
+dtypes = ["bf16"]
+varlen = true
+paged = false
+page-sizes = []
+libraries = ["libdeepklox_core.so", "libdeepklox_mha.so"]
+link-libraries = ["libdeepklox_mha.so"]
+
+[torch]
+minver = "2.16"
+maxver = "2.16"
+src = ["torch-ext/torch_binding.cpp"]
+
+[kernel.deepklox_mha_xpu]
+language = "cpp-xpu"
+depends = ["torch", "deepklox"]
+src = ["deepklox_mha_xpu/probe.cpp"]

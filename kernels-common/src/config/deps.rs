@@ -31,6 +31,7 @@ pub enum Dependency {
     Cutlass4_5,
     #[serde(rename = "sycl_tla")]
     SyclTla,
+    Deepklox,
     #[serde(rename = "metal-cpp")]
     MetalCpp,
     Torch,
@@ -114,6 +115,14 @@ mod tests {
         let json = r#""torch-stable-abi-shim""#;
         let dependency: Dependency = serde_json::from_str(json).unwrap();
         assert_eq!(dependency, Dependency::TorchStableAbiShim);
+        assert_eq!(serde_json::to_string(&dependency).unwrap(), json);
+    }
+
+    #[test]
+    fn deepklox_round_trips() {
+        let json = r#""deepklox""#;
+        let dependency: Dependency = serde_json::from_str(json).unwrap();
+        assert_eq!(dependency, Dependency::Deepklox);
         assert_eq!(serde_json::to_string(&dependency).unwrap(), json);
     }
 }

@@ -13,6 +13,19 @@ pub fn render_deps(env: &Environment, build: &Build, write: &mut impl Write) -> 
         deps.extend(kernel.depends())
     }
 
+    if deps.contains(&Dependency::Deepklox) && deps.contains(&Dependency::SyclTla) {
+        bail!("`deepklox` manages its own sycl-tla; do not depend on `sycl_tla` separately");
+    }
+
+    let deepklox = build
+        .general
+        .xpu
+        .as_ref()
+        .and_then(|xpu| xpu.deepklox.as_ref());
+    if deps.contains(&Dependency::Deepklox) != deepklox.is_some() {
+        bail!("`general.xpu.deepklox` must be set exactly when a kernel depends on `deepklox`");
+    }
+
     // Only the sycl-tla setup composes the AOT options, do not drop the
     // GRF size silently.
     let cri_grf_size = build.general.xpu.as_ref().and_then(|xpu| xpu.cri_grf_size);
@@ -147,6 +160,42 @@ pub fn render_deps(env: &Environment, build: &Build, write: &mut impl Write) -> 
                     )
                     .wrap_err("Cannot render SYCL TLA dependency template")?;
             }
+            Dependency::Deepklox => {
+                let config = deepklox.expect("DeepKLOX configuration checked above");
+                let head_dims = config
+                    .head_dims
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let page_sizes = if config.page_sizes.is_empty() {
+                    "none".to_string()
+                } else {
+                    config
+                        .page_sizes
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",")
+                };
+                env.get_template("xpu/dep-deepklox.cmake")
+                    .wrap_err("Cannot get DeepKLOX dependency template")?
+                    .render_captured_to(
+                        context! {
+                            arch => config.arch,
+                            kernels => config.kernels.join(","),
+                            head_dims,
+                            dtypes => config.dtypes.join(","),
+                            varlen => config.varlen,
+                            paged => config.paged,
+                            page_sizes,
+                            libraries => config.libraries.join(","),
+                            link_libraries => config.link_libraries.join(","),
+                        },
+                        &mut *write,
+                    )
+                    .wrap_err("Cannot render DeepKLOX dependency template")?;
+            }
             Dependency::MetalCpp => {
                 // TODO: add CMake dependency.
             }
@@ -234,5 +283,75 @@ mod tests {
     fn cri_grf_size_rejects_unknown_size() {
         let err = render("[general.xpu]\ncri-grf-size = 384", true).unwrap_err();
         assert!(err.to_string().contains("must be 128, 256, or 512"));
+    }
+
+    #[test]
+    fn deepklox_provider_renders_without_sycl_tla() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("build.toml"),
+            r#"
+            [general]
+            name = "deepklox-demo"
+            version = 1
+            edition = 6
+            license = "BSD-3-Clause"
+            backends = ["xpu"]
+
+            [general.xpu.deepklox]
+            arch = "cri"
+            kernels = ["mha_decode"]
+            head-dims = [96]
+            dtypes = ["bf16"]
+            varlen = false
+            paged = true
+            page-sizes = [32]
+            libraries = ["libdeepklox_core.so", "libdeepklox_mha.so"]
+
+            [torch]
+            src = ["torch-ext/torch_binding.cpp"]
+
+            [kernel.demo_xpu]
+            language = "cpp-xpu"
+            depends = ["torch", "deepklox"]
+            src = ["demo/demo.cpp"]
+            "#,
+        )
+        .unwrap();
+        let build = Build::open(tmp.path()).unwrap();
+        let mut env = Environment::new();
+        minijinja_embed::load_templates!(&mut env);
+        let mut rendered = vec![];
+        render_deps(&env, &build, &mut rendered).unwrap();
+        let cmake = String::from_utf8(rendered).unwrap();
+        assert!(cmake.contains("https://github.com/intel/DeepKLOX.git"));
+        assert!(cmake.contains("DEEPKLOX_SRC_DIR"));
+        assert!(cmake.contains("DEEPKLOX_PACKAGE_DIR"));
+        assert!(cmake.contains("if(NOT DEEPKLOX_PREBUILT)"));
+        assert!(cmake.contains("ExternalProject_Add(deepklox_build"));
+        assert!(cmake.contains("DEEPKLOX_ENABLED_KERNELS=mha_decode"));
+        assert!(cmake.contains("DEEPKLOX_MHA_VARLEN=false"));
+        assert!(cmake.contains("DEEPKLOX_MHA_PAGED=true"));
+        assert!(cmake.contains("GPU_ARCHS=cri"));
+        assert!(cmake.contains("set(DEEPKLOX_LIBRARIES \"libdeepklox_core.so,libdeepklox_mha.so\")"));
+        assert!(cmake.contains("set(DEEPKLOX_LINK_LIBRARIES \"\")"));
+        assert!(cmake.contains("DEEPKLOX_MHA_HEAD_DIMS=96"));
+        assert!(cmake.contains("DEEPKLOX_MHA_PAGE_SIZES=32"));
+        assert!(!cmake.contains("FetchContent_Declare(cutlass"));
+
+        let config = std::fs::read_to_string(tmp.path().join("build.toml")).unwrap();
+        std::fs::write(
+            tmp.path().join("build.toml"),
+            config.replace(
+                "libraries = [\"libdeepklox_core.so\", \"libdeepklox_mha.so\"]",
+                "libraries = [\"libdeepklox_core.so\", \"libdeepklox_mha.so\"]\n            link-libraries = [\"libdeepklox_mha.so\"]",
+            ),
+        )
+        .unwrap();
+        let build = Build::open(tmp.path()).unwrap();
+        let mut rendered = vec![];
+        render_deps(&env, &build, &mut rendered).unwrap();
+        let cmake = String::from_utf8(rendered).unwrap();
+        assert!(cmake.contains("set(DEEPKLOX_LINK_LIBRARIES \"libdeepklox_mha.so\")"));
     }
 }

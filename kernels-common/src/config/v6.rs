@@ -101,6 +101,7 @@ pub struct XpuGeneral {
     pub cri_grf_size: Option<u32>,
     pub kernel_depends: Option<Vec<KernelDependency>>,
     pub python_depends: Option<Vec<String>>,
+    pub deepklox: Option<super::DeepkloxConfig>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -360,6 +361,7 @@ impl From<XpuGeneral> for super::XpuGeneral {
             cri_grf_size: xpu.cri_grf_size,
             kernel_depends: xpu.kernel_depends,
             python_depends: xpu.python_depends,
+            deepklox: xpu.deepklox,
         }
     }
 }
@@ -613,6 +615,7 @@ impl From<super::XpuGeneral> for XpuGeneral {
             cri_grf_size: xpu.cri_grf_size,
             kernel_depends: xpu.kernel_depends,
             python_depends: xpu.python_depends,
+            deepklox: xpu.deepklox,
         }
     }
 }

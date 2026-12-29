@@ -260,8 +260,8 @@ mod tests {
     use std::str::FromStr;
 
     use crate::config::{
-        Backend, Build, BuildLayout, Framework, General, KernelDependency, KernelName,
-        KernelVersion, TorchNoarch, TvmFfi,
+        Backend, Build, BuildLayout, DeepkloxConfig, Framework, General, KernelDependency,
+        KernelName, KernelVersion, TorchNoarch, TvmFfi, XpuGeneral,
     };
     use crate::git::{GitStatus, Oid};
     use crate::version::Version;
@@ -344,6 +344,34 @@ mod tests {
             metadata.backend.archs(),
             Some(["gfx90a".to_string()].as_slice())
         );
+    }
+
+    #[test]
+    fn deepklox_build_does_not_restrict_xpu_metadata() {
+        let mut build = torch_noarch_build();
+        build.general.backends = vec![Backend::Xpu];
+        build.general.xpu = Some(XpuGeneral {
+            cri_grf_size: None,
+            kernel_depends: None,
+            python_depends: None,
+            deepklox: Some(DeepkloxConfig {
+                arch: "cri".to_owned(),
+                kernels: vec!["mha_prefill".to_owned()],
+                head_dims: vec![128],
+                dtypes: vec!["bf16".to_owned()],
+                varlen: true,
+                paged: false,
+                page_sizes: vec![],
+                libraries: vec!["libdeepklox_core.so".to_owned(), "libdeepklox_mha.so".to_owned()],
+                link_libraries: vec![],
+            }),
+        });
+        let metadata = Metadata::for_backend(&build, "test-id".to_owned(), Backend::Xpu).unwrap();
+        assert!(metadata.backend.archs().is_none());
+        assert_eq!(serde_json::to_value(&metadata).unwrap()["backend"], serde_json::json!({"type": "xpu"}));
+
+        let legacy: BackendInfo = serde_json::from_str(r#"{"type":"xpu"}"#).unwrap();
+        assert!(legacy.archs().is_none());
     }
 
     #[test]

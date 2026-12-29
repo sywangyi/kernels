@@ -5,6 +5,8 @@
   torch,
 }:
 
+dependencyNames: deepkloxConfig:
+
 let
   deps = {
     "cutlass_2_10" = [
@@ -34,6 +36,9 @@ let
     "torch" = [
       torch
     ];
+    "deepklox" = [
+      (torch.xpuPackages.deepklox.override { inherit stdenv torch deepkloxConfig; })
+    ];
     "torch-stable-abi-shim" = [
       pkgs.torch-stable-abi-shim
     ];
@@ -47,4 +52,4 @@ let
 
   getCppDep = dep: deps.${dep} or (throw "Unknown dependency: ${dep}");
 in
-deps: lib.flatten (map getCppDep deps)
+lib.flatten (map getCppDep dependencyNames)

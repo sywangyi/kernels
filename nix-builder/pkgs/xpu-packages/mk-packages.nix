@@ -33,6 +33,9 @@ let
     (final: prev: {
       sycl-tla = final.callPackage ./sycl-tla.nix { };
     })
+    (final: prev: {
+      deepklox = final.callPackage ./deepklox.nix { };
+    })
   ];
 in
 lib.makeScope newScope (extends composed fixedPoint)

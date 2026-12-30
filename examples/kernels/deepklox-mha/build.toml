@@ -17,8 +17,8 @@ libraries = ["libdeepklox_core.so", "libdeepklox_mha.so"]
 link-libraries = ["libdeepklox_mha.so"]
 
 [torch]
-minver = "2.16"
-maxver = "2.16"
+minver = "2.15"
+maxver = "2.15"
 src = ["torch-ext/torch_binding.cpp"]
 
 [kernel.deepklox_mha_xpu]

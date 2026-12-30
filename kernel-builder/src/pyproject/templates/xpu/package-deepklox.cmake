@@ -57,6 +57,8 @@ foreach(_file IN LISTS DEEPKLOX_LIBRARIES)
     OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
   execute_process(COMMAND "${DEEPKLOX_PATCHELF}" --set-soname "${_installed_name}"
     "${DEEPKLOX_DESTINATION}/${_installed_name}" COMMAND_ERROR_IS_FATAL ANY)
+  execute_process(COMMAND "${DEEPKLOX_PATCHELF}" --set-rpath "$ORIGIN"
+    "${DEEPKLOX_DESTINATION}/${_installed_name}" COMMAND_ERROR_IS_FATAL ANY)
   list(APPEND _installed_libraries "${DEEPKLOX_DESTINATION}/${_installed_name}")
 endforeach()
 
